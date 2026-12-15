@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NEXORA · Asistente</title>
+  <style>
+    :root { color-scheme: light; --ink:#172033; --muted:#697386; --line:#e7eaf0; --accent:#6558e8; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; background:#f4f6fb; color:var(--ink); font:15px/1.45 Inter,system-ui,-apple-system,Segoe UI,sans-serif; display:grid; place-items:center; padding:18px; }
+    .app { width:min(100%,520px); height:min(820px, calc(100vh - 36px)); min-height:560px; background:white; border:1px solid var(--line); border-radius:22px; box-shadow:0 18px 55px #1c254014; display:flex; flex-direction:column; overflow:hidden; }
+    header { padding:22px 22px 18px; background:#171b2e; color:white; }
+    .brand { font-size:12px; letter-spacing:.16em; font-weight:800; color:#b9b5ff; }
+    h1 { margin:8px 0 3px; font-size:22px; }
+    #subtitle { margin:0; color:#c5cada; font-size:13px; }
+    .status { display:flex; align-items:center; gap:7px; margin-top:14px; color:#dce2ee; font-size:12px; }
+    .dot { width:8px; height:8px; border-radius:50%; background:#50d49a; }
+    #messages { flex:1; overflow:auto; padding:20px; display:flex; flex-direction:column; gap:12px; background:linear-gradient(#fafbfe,#fff); }
+    .msg { max-width:85%; padding:12px 14px; border-radius:15px; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .bot { align-self:flex-start; background:#f0f1f7; border-bottom-left-radius:5px; }
+    .user { align-self:flex-end; background:var(--accent); color:white; border-bottom-right-radius:5px; }
+    .error { color:#a62929; }
+    form { border-top:1px solid var(--line); padding:14px; display:flex; gap:9px; background:white; }
+    input { min-width:0; flex:1; border:1px solid #dfe3ec; border-radius:13px; padding:13px 14px; font:inherit; outline:none; }
+    input:focus { border-color:var(--accent); box-shadow:0 0 0 3px #6558e81c; }
+    button { border:0; border-radius:13px; padding:0 19px; background:var(--accent); color:white; font-weight:700; font:inherit; cursor:pointer; }
+    button:disabled { opacity:.55; cursor:wait; }
+    .foot { text-align:center; color:#9aa2b2; font-size:11px; padding:0 12px 12px; }
+    .notice { margin:auto; max-width:350px; text-align:center; color:var(--muted); padding:24px; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div class="brand">NEXORA</div>
+      <h1 id="businessName">Asistente del negocio</h1>
+      <p id="subtitle">Pregunta por servicios, precios y horarios.</p>
+      <div class="status"><span class="dot"></span> Asistente disponible</div>
+    </header>
+    <section id="messages" aria-live="polite">
+      <div class="msg bot">¡Hola! ¿En qué puedo ayudarte? Puedes preguntarme por los servicios, precios u horarios.</div>
+    </section>
+    <form id="chatForm">
+      <input id="messageInput" maxlength="500" autocomplete="off" placeholder="Escribe tu pregunta..." aria-label="Tu pregunta">
+      <button id="sendButton" type="submit">Enviar</button>
+    </form>
+    <div class="foot">Asistente virtual de NEXORA</div>
+  </main>
+<script>
+  const SUPABASE_FUNCTION_URL = "https://fwsmugplpxihusyvtkjj.supabase.co/functions/v1/nexora-chat";
+  const params = new URLSearchParams(window.location.search);
+  const businessSlug = (params.get("negocio") || "").trim();
+  const messages = document.getElementById("messages");
+  const input = document.getElementById("messageInput");
+  const sendButton = document.getElementById("sendButton");
+
+  function addMessage(text, who, isError=false) {
+    const node = document.createElement("div");
+    node.className = "msg " + who + (isError ? " error" : "");
+    node.textContent = text;
+    messages.appendChild(node);
+    messages.scrollTop = messages.scrollHeight;
+  }
+
+  if (!businessSlug || !/^[a-z0-9-]{1,100}$/.test(businessSlug)) {
+    document.getElementById("businessName").textContent = "Enlace no válido";
+    document.getElementById("subtitle").textContent = "Falta el identificador del negocio.";
+    messages.innerHTML = '<div class="notice">Este enlace no identifica ningún negocio. Comprueba que la dirección incluya el parámetro <b>?negocio=slug</b>.</div>';
+    input.disabled = true;
+    sendButton.disabled = true;
+  }
+
+  document.getElementById("chatForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const clean = input.value.trim();
+    if (!clean || !businessSlug) return;
+    addMessage(clean, "user");
+    input.value = "";
+    sendButton.disabled = true;
+    try {
+      const response = await fetch(SUPABASE_FUNCTION_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: clean, business_slug: businessSlug })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || data.message || ("Error " + response.status));
+      if (data.business) document.getElementById("businessName").textContent = data.business;
+      addMessage(data.reply || "No he podido preparar una respuesta.", "bot");
+    } catch (error) {
+      console.error("NEXORA:", error);
+      addMessage("No se pudo enviar la pregunta: " + error.message, "bot", true);
+    } finally {
+      sendButton.disabled = false;
+      input.focus();
+    }
+  });
+</script>
+</body>
+</html>
